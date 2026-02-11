@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Microalgae Sensor Dashboard</title>
+</head>
+<body>
+  <h1>Microalgae Sensor Dashboard</h1>
+  <button onclick="loadData()">載入最新資料</button>
+  <pre id="out"></pre>
+
+  <script>
+    async function loadData() {
+      const res = await fetch("/api/measurements?limit=20");
+      const json = await res.json();
+      document.getElementById("out").textContent = JSON.stringify(json, null, 2);
+    }
+  </script>
+</body>
+</html>

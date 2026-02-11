@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# SQLite 資料庫與實驗資料
+data/db/*.db
+data/db/*.sqlite
+data/db/*.sqlite3
+
+# 系統檔
+.DS_Store
+Thumbs.db
