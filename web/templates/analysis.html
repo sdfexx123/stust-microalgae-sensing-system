@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}數據分析{% endblock %}
+
+{% block topbar_actions %}
+  <div class="pill">分析頁（示範）</div>
+{% endblock %}
+
+{% block content %}
+  <div class="section-head">
+    <div class="section-title">數據分析</div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <div>
+        <div class="panel-title">分析工具</div>
+        <div class="panel-note">這頁只改 content；sidebar/topbar 都共用 base</div>
+      </div>
+    </div>
+
+    <div style="color:#6b7280;font-weight:700;line-height:1.8">
+      你可以在這頁放：
+      <ul>
+        <li>區間查詢（用 /api/measurements/range）</li>
+        <li>資料表格（最近 N 筆）</li>
+        <li>統計摘要（平均/最大/最小）</li>
+        <li>更多圖表（例如移動平均、日/月彙總）</li>
+      </ul>
+    </div>
+  </div>
+{% endblock %}

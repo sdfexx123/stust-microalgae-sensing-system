@@ -1,20 +1,270 @@
-<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <title>Microalgae Sensor Dashboard</title>
-</head>
-<body>
-  <h1>Microalgae Sensor Dashboard</h1>
-  <button onclick="loadData()">載入最新資料</button>
-  <pre id="out"></pre>
+{% extends "base.html" %}
+{% block title %}控制面板{% endblock %}
 
-  <script>
-    async function loadData() {
-      const res = await fetch("/api/measurements?limit=20");
-      const json = await res.json();
-      document.getElementById("out").textContent = JSON.stringify(json, null, 2);
+{% block topbar_actions %}
+  <div class="ctrl">
+    <label for="dayInput">日期</label>
+    <input id="dayInput" type="date" />
+    <button class="btn" id="btnLoad">載入</button>
+  </div>
+  <div class="pill" id="pillStatus">尚未載入</div>
+{% endblock %}
+
+{% block content %}
+  <div class="section-head">
+    <div class="section-title">即時數據</div>
+  </div>
+
+  <!-- KPI Cards -->
+  <div class="kpis">
+    <div class="kpi">
+      <div>
+        <div class="title">PH值</div>
+        <div class="value" id="kpiPh">--</div>
+        <div class="sub" id="kpiPhSub">今日平均：--</div>
+      </div>
+      <div class="ico">🧪</div>
+    </div>
+
+    <div class="kpi green">
+      <div>
+        <div class="title">溶氧量</div>
+        <div class="value" id="kpiDo">--</div>
+        <div class="sub" id="kpiDoSub">今日平均：--</div>
+      </div>
+      <div class="ico">🫧</div>
+    </div>
+
+    <div class="kpi amber">
+      <div>
+        <div class="title">溫度（°C）</div>
+        <div class="value" id="kpiTemp">--</div>
+        <div class="sub" id="kpiTempSub">今日平均：--</div>
+      </div>
+      <div class="ico">🌡️</div>
+    </div>
+
+    <div class="kpi red">
+      <div>
+        <div class="title">濕度（%）</div>
+        <div class="value" id="kpiHum">--</div>
+        <div class="sub" id="kpiHumSub">今日平均：--</div>
+      </div>
+      <div class="ico">💧</div>
+    </div>
+  </div>
+
+  <!-- Charts Panel -->
+  <div class="panel">
+    <div class="panel-head">
+      <div>
+        <div class="panel-title">今日趨勢圖表</div>
+        <div class="panel-note" id="panelNote">—</div>
+      </div>
+    </div>
+
+    <div class="charts-grid">
+      <div class="chart-card">
+        <div class="chart-title">溫度趨勢（°C）</div>
+        <div class="chart-wrap"><canvas id="chartTemp"></canvas></div>
+      </div>
+
+      <div class="chart-card">
+        <div class="chart-title">濕度趨勢（%）</div>
+        <div class="chart-wrap"><canvas id="chartHum"></canvas></div>
+      </div>
+
+      <div class="chart-card">
+        <div class="chart-title">pH 趨勢</div>
+        <div class="chart-wrap"><canvas id="chartPh"></canvas></div>
+      </div>
+
+      <div class="chart-card">
+        <div class="chart-title">溶氧量趨勢</div>
+        <div class="chart-wrap"><canvas id="chartDo"></canvas></div>
+      </div>
+    </div>
+  </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  /***********************
+   * API 設計（建議）
+   * GET /api/measurements/day?date=YYYY-MM-DD
+   * => { ok: true, items: [{timestamp, temperature, humidity, ph, do}, ...] }
+   ************************/
+  const API_DAY_URL = (dateStr) => `/api/measurements/day?date=${encodeURIComponent(dateStr)}`;
+
+  // ===== DOM =====
+  const dayInput   = document.getElementById("dayInput");
+  const btnLoad    = document.getElementById("btnLoad");
+  const pillStatus = document.getElementById("pillStatus");
+  const panelNote  = document.getElementById("panelNote");
+
+  const kpiPh       = document.getElementById("kpiPh");
+  const kpiDo       = document.getElementById("kpiDo");
+  const kpiTemp     = document.getElementById("kpiTemp");
+  const kpiHum      = document.getElementById("kpiHum");
+  const kpiPhSub    = document.getElementById("kpiPhSub");
+  const kpiDoSub    = document.getElementById("kpiDoSub");
+  const kpiTempSub  = document.getElementById("kpiTempSub");
+  const kpiHumSub   = document.getElementById("kpiHumSub");
+
+  // ===== Utils =====
+  function to2(x){
+    const n = Number(x);
+    if (!Number.isFinite(n)) return "--";
+    return n.toFixed(2);
+  }
+  function avg(arr){
+    const xs = arr.filter(v => Number.isFinite(v));
+    if (!xs.length) return NaN;
+    return xs.reduce((a,b)=>a+b,0)/xs.length;
+  }
+  function lastFinite(arr){
+    for (let i=arr.length-1; i>=0; i--){
+      if (Number.isFinite(arr[i])) return arr[i];
     }
-  </script>
-</body>
-</html>
+    return NaN;
+  }
+  function hhmm(ts){
+    if (!ts) return "";
+    const t = String(ts);
+    const m = t.match(/(\d{2}):(\d{2})/);
+    return m ? `${m[1]}:${m[2]}` : t.slice(11,16);
+  }
+
+  // ===== Charts (Chart.js instances) =====
+  let chartTemp, chartHum, chartPh, chartDo;
+
+  function buildLineChart(canvasId, label, items, valueKey){
+    const ctx = document.getElementById(canvasId);
+
+    const data = items.map(it => ({
+      x: new Date(it.timestamp),
+      y: Number(it[valueKey])
+    }));
+
+    const dayStr = dayInput.value;
+    const start = new Date(`${dayStr}T00:00:00`);
+    const end   = new Date(`${dayStr}T23:59:59`);
+
+    return new Chart(ctx, {
+      type: "line",
+      data: {
+        datasets: [{
+          label,
+          data,
+          tension: 0.25,
+          pointRadius: 0,
+          borderWidth: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        parsing: false,
+        scales: {
+          x: {
+            type: "time",
+            time: {
+              unit: "hour",
+              displayFormats: { hour: "HH:mm" }
+            },
+            min: start,
+            max: end
+          },
+          y: { beginAtZero: false }
+        }
+      }
+    });
+  }
+
+  function destroyIfExist(ch){
+    if (ch) { ch.destroy(); }
+    return null;
+  }
+
+  function renderCharts(items){
+    const temps = items.map(it => Number(it.temperature));
+    const hums  = items.map(it => Number(it.humidity));
+    const phs   = items.map(it => Number(it.ph));
+    const dos   = items.map(it => Number(it.do));
+
+    chartTemp   = destroyIfExist(chartTemp);
+    chartHum    = destroyIfExist(chartHum);
+    chartPh     = destroyIfExist(chartPh);
+    chartDo     = destroyIfExist(chartDo);
+
+    chartTemp   = buildLineChart("chartTemp", "溫度(°C)", items, "temperature");
+    chartHum    = buildLineChart("chartHum", "濕度(%)", items, "humidity");
+    chartPh     = buildLineChart("chartPh", "pH", items, "ph");
+    chartDo     = buildLineChart("chartDo", "do", items, "do");
+
+    // KPI（最新值 + 今日平均）
+    const tLast = lastFinite(temps);
+    const hLast = lastFinite(hums);
+    const pLast = lastFinite(phs);
+    const dLast = lastFinite(dos);
+
+    kpiTemp.textContent = to2(tLast);
+    kpiHum.textContent  = to2(hLast);
+    kpiPh.textContent   = to2(pLast);
+    kpiDo.textContent   = to2(dLast);
+
+    kpiTempSub.textContent = `今日平均：${to2(avg(temps))}`;
+    kpiHumSub.textContent  = `今日平均：${to2(avg(hums))}`;
+    kpiPhSub.textContent   = `今日平均：${to2(avg(phs))}`;
+    kpiDoSub.textContent   = `今日平均：${to2(avg(dos))}`;
+
+    if (items.length){
+      const first = items[0].timestamp;
+      const last  = items[items.length-1].timestamp;
+      panelNote.textContent = `資料範圍：${hhmm(first)} ～ ${hhmm(last)}`;
+    }else{
+      panelNote.textContent = "此日期無資料";
+    }
+  }
+
+  async function loadOneDay(dateStr){
+    pillStatus.textContent = "載入中…";
+    btnLoad.disabled = true;
+
+    try{
+      const res = await fetch(API_DAY_URL(dateStr), { cache: "no-store" });
+      const json = await res.json();
+
+      if (!json || json.ok !== true) throw new Error("API ok=false");
+      const items = Array.isArray(json.items) ? json.items : [];
+
+      items.sort((a,b) => String(a.timestamp).localeCompare(String(b.timestamp)));
+
+      renderCharts(items);
+      pillStatus.textContent = `已載入：${dateStr}（${items.length}筆）`;
+    }catch(e){
+      console.error(e);
+      pillStatus.textContent = "載入失敗";
+      panelNote.textContent = "請確認 API 是否存在 / 回傳格式是否正確";
+      renderCharts([]);
+      alert("載入失敗：\n" + (e?.message || e));
+    }finally{
+      btnLoad.disabled = false;
+    }
+  }
+
+  function todayStr(){
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth()+1).padStart(2,"0");
+    const dd= String(d.getDate()).padStart(2,"0");
+    return `${y}-${m}-${dd}`;
+  }
+
+  dayInput.value = todayStr();
+  btnLoad.addEventListener("click", () => loadOneDay(dayInput.value));
+  dayInput.addEventListener("change", () => loadOneDay(dayInput.value));
+
+  loadOneDay(dayInput.value);
+</script>
+{% endblock %}

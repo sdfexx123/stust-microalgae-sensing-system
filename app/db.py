@@ -26,11 +26,12 @@ class DB:
                 
                 temperature REAL,
                 humidity REAL,
-                ph REAL
+                ph REAL,
+                do REAL
             )
             """)
 
-    def insert_measurement(self, temperature: float, humidity: float, ph: float):
+    def insert_measurement(self, temperature: float, humidity: float, ph: float, do: float):
         """
         新增一筆微藻培養感測資料至資料庫。
 
@@ -41,15 +42,16 @@ class DB:
             temperature (float)：培養環境溫度，單位為攝氏度（°C）。
             humidity (float)：環境相對濕度，單位為百分比（%）。
             ph (float)：培養液酸鹼值（pH）。
+            do (float)：水中的氧氣濃度。
 
         回傳：
             None
         """
         with self._connect() as conn:
             conn.execute("""
-                INSERT INTO measurements (temperature, humidity, ph)
-                VALUES (?, ?, ?)
-            """, (temperature, humidity, ph))
+                INSERT INTO measurements (temperature, humidity, ph, do)
+                VALUES (?, ?, ?, ?)
+            """, (temperature, humidity, ph, do))
     
     def get_all_measurements(self):
         """
@@ -62,11 +64,11 @@ class DB:
 
         回傳：
             list[tuple]：每筆資料為
-                (id, timestamp, temperature, humidity, ph)
+                (id, timestamp, temperature, humidity, ph, do)
         """
         with self._connect() as conn:
             cursor = conn.execute("""
-                SELECT id, timestamp, temperature, humidity, ph
+                SELECT id, timestamp, temperature, humidity, ph, do
                 FROM measurements
                 ORDER BY timestamp ASC
             """)
@@ -82,11 +84,11 @@ class DB:
 
         回傳：
             list[tuple]：每筆資料為
-                (id, timestamp, temperature, humidity, ph)
+                (id, timestamp, temperature, humidity, ph, do)
         """
         with self._connect() as conn:
             cursor = conn.execute("""
-                SELECT id, timestamp, temperature, humidity, ph
+                SELECT id, timestamp, temperature, humidity, ph, do
                 FROM measurements
                 WHERE timestamp BETWEEN ? AND ?
                 ORDER BY timestamp ASC
